@@ -12,8 +12,10 @@ from PySide6.QtGui import QColor, QPainter, QPen, QDesktopServices
 from PySide6.QtWidgets import (
     QFileSystemModel, QApplication, QWidget, QLabel, QPushButton, QComboBox, QVBoxLayout,
     QHBoxLayout, QTabWidget, QTreeView, QLineEdit, QListWidget, QListWidgetItem,
-    QMessageBox, QProgressBar, QHeaderView
+    QMessageBox, QProgressBar, QHeaderView, QStackedWidget
 )
+
+from viewer import FileViewer
 
 HOME = Path.home()
 THEMES = {
@@ -141,7 +143,7 @@ class PDA(QWidget):
         self.theme = QComboBox()
         self.theme.addItems(THEMES)
         self.theme.setCurrentText(self.settings.value("theme", "Zona"))
-        title = QLabel("◈  ZEMOS PDA     /     TERMINAL  01")
+        title = QLabel("◈  ZEMOS PDA     /     PDA  01")
         title.setObjectName("brand")
         row(outer, title, QLabel("MOTYW"), self.theme)
         self.tabs = QTabWidget()
@@ -194,7 +196,13 @@ class PDA(QWidget):
         self.bar.setValue(int(100*used/total))
 
     def files_page(self):
-        layout = self.page("Foldery")
+        page = self.page("Foldery")
+        self.file_stack = QStackedWidget()
+        page.addWidget(self.file_stack)
+        self.navigator = QWidget()
+        self.file_stack.addWidget(self.navigator)
+        layout = QVBoxLayout(self.navigator)
+        layout.setContentsMargins(0, 0, 0, 0)
         self.path = QLineEdit()
         self.path.returnPressed.connect(lambda: self.go(Path(self.path.text()).expanduser()))
         row(layout, button("Dom", lambda: self.go(HOME)),
@@ -213,14 +221,23 @@ class PDA(QWidget):
         self.tree.setColumnWidth(3, 180)
         self.tree.activated.connect(lambda idx: self.go(Path(self.model.filePath(idx))))
         layout.addWidget(self.tree)
-        layout.addWidget(QLabel("Dwuklik lub Enter otwiera folder albo plik w domyślnym programie."))
+        layout.addWidget(QLabel("Dwuklik lub Enter otwiera folder albo plik bezpośrednio w ZEMOS PDA."))
+        self.viewer = FileViewer(self.back_to_files, self)
+        self.file_stack.addWidget(self.viewer)
         self.go(HOME)
         self.tabs.setCurrentIndex(0)
 
+    def back_to_files(self):
+        self.viewer.clear()
+        self.file_stack.setCurrentWidget(self.navigator)
+
     def go(self, path):
         if path.is_file():
-            launch(QUrl.fromLocalFile(str(path.absolute())))
+            self.tabs.setCurrentIndex(1)
+            self.viewer.open(path)
+            self.file_stack.setCurrentWidget(self.viewer)
         elif path.is_dir() and os.access(path, os.R_OK | os.X_OK):
+            self.back_to_files()
             self.current = path.resolve()
             self.tree.setRootIndex(self.model.setRootPath(str(self.current)))
             self.path.setText(str(self.current))
@@ -331,6 +348,10 @@ class PDA(QWidget):
             if not ok:
                 QMessageBox.warning(self, "Programy", "Nie udało się uruchomić gio.")
 
+    def closeEvent(self, event):
+        self.viewer.clear()
+        super().closeEvent(event)
+
     def style_theme(self, name):
         self.settings.setValue("theme", name)
         a, b, c = THEMES[name]
@@ -340,7 +361,7 @@ class PDA(QWidget):
             QWidget {{background:{b};color:{a};font:14px monospace}}
             #brand {{font:bold 20px monospace}}
             #clock {{font:bold 52px monospace}}
-            QTabWidget::pane,QTreeView,QListWidget,QLineEdit,QComboBox,QPushButton {{
+            QTabWidget::pane,QTreeView,QListWidget,QLineEdit,QPlainTextEdit,QComboBox,QPushButton {{
                 border:1px solid {a}80; padding:8px; background:{c}
             }}
             QTabBar::tab,QHeaderView::section {{background:{c};padding:12px 20px;border:0}}
@@ -351,8 +372,16 @@ class PDA(QWidget):
         """.replace(a+"80", "#80"+a[1:]))
 
 
-if __name__ == "__main__":
+def main():
     app = QApplication(sys.argv)
+    app.setApplicationName("ZEMOS PDA")
+    app.setDesktopFileName("zemos-pda")
     window = PDA()
+    if len(sys.argv) > 1:
+        window.go(Path(sys.argv[1]).expanduser())
     window.show()
-    sys.exit(app.exec())
+    return app.exec()
+
+
+if __name__ == "__main__":
+    sys.exit(main())
